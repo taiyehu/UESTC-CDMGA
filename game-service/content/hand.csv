@@ -28,7 +28,7 @@ card26,贿赂有道,5,50,koushui,瞬移到任意站点，(如果使用此卡牌�
 card27,找对关系,3,0,koushui,获得一次收入，你无需在这个站点支付税金,无,art/hand26.jpg,cover,0.5,0.5,income_once_tax_refund,0,0,1
 card28,反转了,1,200,mis,"根据debuff数量抽buff，清除所有debuff",无,,contain,0.5,0.5,clear_debuff_draw_buff,0,0,1
 card29,燃起来了,2,50,Phigros,"若下一次战斗获胜，则获得的积分+2",挑战Burn IN难度fc,,contain,0.5,0.5,next_battle_win_bonus,2,0,1
-card30,记忆工厂,3,150,Arcaea,触发上一张卡牌的效果和上一次经过的建筑效果,挑战memoryfactory.lzh ftr EX+,,contain,0.5,0.5,replay_card_house,0,0,1
+card30,记忆工厂,3,250,Arcaea,触发上一张卡牌的效果,挑战memoryfactory.lzh ftr EX+,,contain,0.5,0.5,replay_card_house,0,0,1
 card31,零號車輛,6,50,fanshi,"+1积分，下一次步数在1~6中自行选择",挑战零號車輛 MSV FC,,contain,0.5,0.5,score_choose_next_steps,1,0,1
 card32,创造性AI,4,200,event,"永久效果：触发事件格时，抽取两个事件效果",无,,contain,0.5,0.5,double_event,2,0,1
 card33,!？叠？！,5,50,event,收入+10,无,,contain,0.5,0.5,income,10,0,1

@@ -417,7 +417,6 @@ function applyCardEffect(room,t,card,record){
         const roll=rollD6(room,t,`${card.name}重放${previous.name}`);
         settleEventCancelReward(room,t,card.name,roll);
       }else if(previous&&previous.effect_type!=='replay_card_house')applyCardEffect(room,t,previous,record);
-      if(t.lastHouse)performHouseEffect(room,t,t.lastHouse,`${card.name}重放`);
       break;
     }
     default:throw Error(`尚不支持卡牌效果 ${card.effect_type}`);

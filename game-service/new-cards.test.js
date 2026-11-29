@@ -284,15 +284,16 @@ test('反转了清除 debuff 并抽等量 buff，燃起来了奖励下一次战�
   assert.equal(battle.team.nextBattleWinBonus,2);
 });
 
-test('记忆工厂重放卡牌和建筑效果，零號車輛允许自选下次步数',()=>{
+test('记忆工厂支付 250 金钱后仅重放卡牌，零號車輛允许自选下次步数',()=>{
   const replay=arrive('card30','Arcaea');
   replay.team.lastResolvedCard=HAND.find(card=>card.id==='card2');
   replay.team.lastHouse='范式起源';
   const income=replay.team.income,money=replay.team.money;
   game.useCard(replay.room,replay.who,replay.card.id);
+  assert.equal(replay.team.money,money-250);
   game.resolveChallenge(replay.room,{role:'host'},'A',true);
   assert.equal(replay.team.income,income+10);
-  assert.ok(replay.team.money>money-150);
+  assert.equal(replay.team.money,money-250);
   const choice=arrive('card31','范式起源');
   game.useCard(choice.room,choice.who,choice.card.id);
   game.resolveChallenge(choice.room,{role:'host'},'A',true);
@@ -318,8 +319,8 @@ test('记忆工厂重放装腔作势时沿用 3-X 积分与 50X 金钱公式',()
   assert.equal(team.score,3);
   assert.equal(room.scoreChanges.at(-1).amount,-2);
   assert.equal(room.scoreChanges.at(-1).reason,'记忆工厂');
-  assert.equal(team.money,moneyBefore+250-(incomeBefore+10));
-  assert.equal(team.income,incomeBefore+10);
+  assert.equal(team.money,moneyBefore+250);
+  assert.equal(team.income,incomeBefore);
 });
 
 test('创造性AI在事件格抽两张，大炮发射随机移动',()=>{
