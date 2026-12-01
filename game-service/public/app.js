@@ -248,14 +248,50 @@ function renderEndgame(){
   else if(endgame.result?.reason==='time_limit'||endgame.result?.reason==='manual')banner.textContent=`${endgame.result.reason==='time_limit'?'比赛时间到':'裁判结束比赛'} · ${endgame.result.ranking.map(row=>`第 ${row.rank} 名 ${row.team} 队 ${row.score} 分`).join(' · ')}`;
   else banner.textContent=`暂定达标：${endgame.provisional.map(row=>`${row.team} 队第 ${row.round} 轮达到 ${row.score} 分`).join('、')} · 等待相关轮次和战斗结清`;
 }
-function buffs(t){return [t.treasure&&t.treasure!=='none'?`宝物：${snapshot.treasures?.find(x=>x.id===t.treasure)?.name||t.treasure}${t.treasureCharges?` ×${t.treasureCharges}`:''}`:'',t.firstMisfortuneProtected?'初次亮相：待抵消':'',t.eventShield?`事件抵消 ×${t.eventShield}`:'',t.misfortuneShield?`厄运抵消 ×${t.misfortuneShield}`:'',t.debuffShield?`debuff 抵消 ×${t.debuffShield}`:'',t.nextIncomingBattleShield?`握手言和：抵消下次被发起战斗 ×${t.nextIncomingBattleShield}`:'',t.ambushPermanent?'狂战：路过对手占领格可停留开战':'',t.ambushCurrentCharges?`超时空警察：当前所在格伏击 ×${t.ambushCurrentCharges}`:'',t.skipNextTurn?'下一回合跳过':'',t.nextBattleModifier?`下次战斗 ${t.nextBattleModifier} 分`:'',t.nextBattleWinBonus?`下次战斗获胜 +${t.nextBattleWinBonus} 分`:'',t.battleRescue?`战斗落败保护 ×${t.battleRescue}`:'',t.freeSongBattle?`下次对战自选曲 ×${t.freeSongBattle}`:'',t.linkedTeamId?`彼岸双生 → ${t.linkedTeamId} 队（一次）`:'',t.chooseNextSteps?'下次移动自选 1–6 步':'',t.doubleEvent?'事件格抽两张':'',t.loanActive?'快速贷款还款':'',t.maxCardUses>1?'每回合可用 2 张牌':'',t.arcaeaVisitIncome?'造访 Arcaea 获得收入':'',t.fanshiVisitMoney?`造访范式 +${t.fanshiVisitMoney} 金钱`:'',t.discardAbility?'机械帮手弃牌':'',t.nextBattleDebuff?`debuff：下次战斗 ${t.nextBattleDebuff} 分`:'',t.nextTriggeredBattlePenalty?`对手阴招：本队触发的下次战斗本队 -1 分、对方 -100 金钱 ×${t.nextTriggeredBattlePenalty}`:'',...(t.debuffs||[]).map(d=>`debuff：${d.name}`)].filter(Boolean).join(' · ')||'无';}
+function teamEffects(t){
+  const treasure=snapshot.treasures?.find(item=>item.id===t.treasure);
+  const groups=[
+    ['Buff',[
+      t.firstMisfortuneProtected&&'初次亮相：待抵消',
+      t.eventShield&&`事件抵消 ×${t.eventShield}`,
+      t.misfortuneShield&&`厄运抵消 ×${t.misfortuneShield}`,
+      t.debuffShield&&`Debuff 抵消 ×${t.debuffShield}`,
+      t.nextIncomingBattleShield&&`握手言和：抵消下次被发起战斗 ×${t.nextIncomingBattleShield}`,
+      t.ambushPermanent&&'狂战：路过对手占领格可停留开战',
+      t.ambushCurrentCharges&&`超时空警察：当前所在格伏击 ×${t.ambushCurrentCharges}`,
+      t.nextBattleModifier>0&&`下次战斗 +${t.nextBattleModifier} 分`,
+      t.nextBattleDebuff>0&&`下次战斗 +${t.nextBattleDebuff} 分`,
+      t.nextBattleWinBonus&&`下次战斗获胜 +${t.nextBattleWinBonus} 分`,
+      t.battleRescue&&`战斗落败保护 ×${t.battleRescue}`,
+      t.freeSongBattle&&`下次对战自选曲 ×${t.freeSongBattle}`,
+      t.linkedTeamId&&`彼岸双生 → ${t.linkedTeamId} 队（一次）`,
+      t.chooseNextSteps&&'下次移动自选 1–6 步',
+      t.maxCardUses>1&&`每回合可用 ${t.maxCardUses} 张牌`,
+      t.extraCardUsesThisRound&&`本回合可额外用 ${t.extraCardUsesThisRound} 张牌`,
+      t.arcaeaVisitIncome&&'造访 Arcaea 获得收入',
+      t.fanshiVisitMoney&&`造访范式 +${t.fanshiVisitMoney} 金钱`,
+      t.discardAbility&&'机械帮手弃牌'
+    ]],
+    ['Debuff',[
+      t.skipNextTurn&&'下一回合跳过',
+      t.loanActive&&'快速贷款还款',
+      t.nextBattleModifier<0&&`下次战斗 ${t.nextBattleModifier} 分`,
+      t.nextBattleDebuff<0&&`下次战斗 ${t.nextBattleDebuff} 分`,
+      t.nextTriggeredBattlePenalty&&`对手阴招：本队触发的下次战斗本队 -1 分、对方 -100 金钱 ×${t.nextTriggeredBattlePenalty}`,
+      ...(t.debuffs||[]).map(d=>d.name)
+    ]],
+    ['其他效果',[t.doubleEvent&&'创造性AI：事件格抽两张']],
+    ['宝物',[treasure&&`${treasure.name}${t.treasureCharges?` ×${t.treasureCharges}`:''}`]]
+  ];
+  return groups.map(([label,items])=>[label,items.filter(Boolean).join(' · ')]);
+}
 function activeBattle(id){
   return snapshot.battles.find(b=>['待结算','待战'].includes(b.status)&&(snapshot.role==='host'||b.round===snapshot.teams[snapshot.teamId].round)&&
     [b.first,b.second].some(recordId=>snapshot.records.find(r=>r.id===recordId)?.team===id));
 }
 function renderSummary(){
   const ranked=[...'ABC'].sort((a,b)=>snapshot.teams[b].score-snapshot.teams[a].score||a.localeCompare(b));
-  $('teamRoster').innerHTML=[...'ABC'].map(id=>{const t=snapshot.teams[id],rank=ranked.indexOf(id)+1,battle=activeBattle(id),bot=snapshot.botSeats?.[id];return `<button class="rosterTeam ${id===snapshot.teamId?'own':''} ${battle?'inBattle':''}" data-roster-team="${id}" aria-label="查看 ${id} 队信息"><span class="rosterHeading"><strong class="${id.toLowerCase()}">${id} 队${bot?` · ${bot==='steady'?'稳健人机':'进攻人机'}`:''}</strong><b>${t.score} 分</b></span><span><em class="rankBadge">${['1st','2nd','3rd'][rank-1]}</em> 第 ${t.round} 回合 · ${esc(t.position)}</span>${t.exTime?'<span class="exTimeTag">EX time · 免战中</span>':''}${battle?`<span class="battleFlag">⚔ ${battle.status==='待战'?'待战':'对战中'}</span>`:''}<small>Buff：${esc(buffs(t))}</small></button>`;}).join('');
+  $('teamRoster').innerHTML=[...'ABC'].map(id=>{const t=snapshot.teams[id],rank=ranked.indexOf(id)+1,battle=activeBattle(id),bot=snapshot.botSeats?.[id];return `<button class="rosterTeam ${id===snapshot.teamId?'own':''} ${battle?'inBattle':''}" data-roster-team="${id}" aria-label="查看 ${id} 队信息"><span class="rosterHeading"><strong class="${id.toLowerCase()}">${id} 队${bot?` · ${bot==='steady'?'稳健人机':'进攻人机'}`:''}</strong><b>${t.score} 分</b></span><span><em class="rankBadge">${['1st','2nd','3rd'][rank-1]}</em> 第 ${t.round} 回合 · ${esc(t.position)}</span>${t.exTime?'<span class="exTimeTag">EX time · 免战中</span>':''}${battle?`<span class="battleFlag">⚔ ${battle.status==='待战'?'待战':'对战中'}</span>`:''}${teamEffects(t).map(([label,value])=>value?`<small>${label}：${esc(value)}</small>`:'').join('')}</button>`;}).join('');
   document.querySelectorAll('[data-roster-team]').forEach(el=>el.onclick=()=>showTeamInfo(el.dataset.rosterTeam));
 }
 function renderResourceStatus(){
@@ -303,7 +339,7 @@ function renderMap(){
 function showTeamInfo(id){
   const t=snapshot.teams[id];
   const treasure=snapshot.treasures?.find(item=>item.id===t.treasure);
-  $('teamInfo').innerHTML=`<div class="teamInfoBody"><button id="closeTeamInfo" aria-label="关闭">×</button><h2 class="${id.toLowerCase()}">${id} 队</h2><p>第 ${t.round} 回合 · ${esc(t.position)}</p><p>积分 ${t.score}${activeBattle(id)?' · 对战中':''}</p>${treasure?`<div class="teamTreasure"><img src="${esc(treasure.image)}" alt="${esc(treasure.name)}"><span><b>宝物：${esc(treasure.name)}</b><small>${esc(treasure.effect)}</small></span></div>`:''}<p>已有 Buff：${esc(buffs(t))}</p></div>`;
+  $('teamInfo').innerHTML=`<div class="teamInfoBody"><button id="closeTeamInfo" aria-label="关闭">×</button><h2 class="${id.toLowerCase()}">${id} 队</h2><p>第 ${t.round} 回合 · ${esc(t.position)}</p><p>积分 ${t.score}${activeBattle(id)?' · 对战中':''}</p>${treasure?`<div class="teamTreasure"><img src="${esc(treasure.image)}" alt="${esc(treasure.name)}"><span><b>宝物：${esc(treasure.name)}</b><small>${esc(treasure.effect)}</small></span></div>`:''}${teamEffects(t).map(([label,value])=>label!=='宝物'&&(value||label!=='其他效果')?`<p>${label}：${esc(value||'无')}</p>`:'').join('')}</div>`;
   $('teamInfo').classList.add('show');$('closeTeamInfo').onclick=()=>{$('teamInfo').classList.remove('show');};
 }
 function openDefenderPicker(forced,record){
@@ -380,16 +416,21 @@ function renderTurnControls(){
 function renderCards(){
   const own=snapshot.role==='team'&&!snapshot.tutorial?.completed?snapshot.teams[snapshot.teamId]:null;
   if(!own){selected=null;pendingRoute=null;$('cards').innerHTML='';clearRouteChoices();return;}
+  const awaitingTreasure=!own.treasure&&own.treasureChoices.length>0;
+  const lockedCard=own.hand.find(c=>c.id===own.lockedMoveCardId);
+  if(lockedCard&&selected?.id!==lockedCard.id){
+    selected=lockedCard;pendingRoute=null;moveKind=own.pendingExtraMove?'extra':'normal';setGameView('map');
+  }
   if(selected&&!own.hand.some(c=>c.id===selected.id)){selected=null;pendingRoute=null;}
   $('cards').innerHTML=own.hand.map(c=>{const playable=own.awaitingEnd&&!own.cardActionDone&&!own.pendingChallenge&&!own.pendingTeleport&&!own.pendingTarget&&!own.pendingRedraw&&!own.pendingCopy&&!own.pendingReroll&&!snapshot.pendingAction&&!snapshot.pendingCardReaction&&cardUsable(own,c);return `<div class="card ${selected?.id===c.id?'selected':''} ${playable?'playable':''} ${drawingCardIds.has(c.id)?'drawing':''}" role="button" tabindex="0" data-card="${c.id}" title="${esc(c.name)}：${esc(c.effect)}"><img src="${esc(thumbImage(c.image))}" alt="${esc(c.name)}"><span class="cardBadge">${esc(c.name)} · ${c.move===7?'?':c.move} 步</span></div>`;}).join('');
   document.querySelectorAll('[data-card]').forEach(el=>{const choose=()=>{
     if(moving)return;
-    const mode=snapshot.pendingCardReaction||snapshot.pendingAction||own.pendingCopy?'view':own.pendingExtraMove?'extra':!own.awaitingEnd?'move':!own.cardActionDone&&!own.pendingChallenge&&!own.pendingTeleport&&!own.pendingTarget&&!own.pendingRedraw&&!own.pendingReroll?'use':own.canDiscard?'discard':'view';
+    const mode=awaitingTreasure||lockedCard||snapshot.pendingCardReaction||snapshot.pendingAction||own.pendingCopy?'view':own.pendingExtraMove?'extra':!own.awaitingEnd?'move':!own.cardActionDone&&!own.pendingChallenge&&!own.pendingTeleport&&!own.pendingTarget&&!own.pendingRedraw&&!own.pendingReroll?'use':own.canDiscard?'discard':'view';
     preview={cardId:el.dataset.card,mode};renderPreview();
   };el.onclick=choose;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}};});
   if(snapshot.pendingAction||snapshot.pendingCardReaction){pendingRoute=null;clearRouteChoices();return;}
   if(own.awaitingEnd&&!own.pendingExtraMove){selected=null;pendingRoute=null;clearRouteChoices();return;}
-  if(!selected){pendingRoute=null;clearRouteChoices();return;}
+  if(awaitingTreasure||!selected){pendingRoute=null;clearRouteChoices();return;}
   const steps=own.chooseNextSteps||selected.move===7?(own.pendingRoll?.cardId===selected.id?own.pendingRoll.value:null):selected.move;
   if(steps===null){
     pendingRoute=null;renderRoutePreview();$('routeConfirmation').innerHTML='';
@@ -411,14 +452,14 @@ function renderCards(){
   renderRoutePreview();
   const counts={};for(const o of options)counts[o.node]=(counts[o.node]||0)+1;
   $('route').textContent=`第 ${own.round} 回合 · ${moveKind==='extra'?'额外移动 · ':''}${steps} 步 · ${Object.keys(counts).length} 个终点、${options.length} 条路线。点击终点或路线预览，确认后移动。`;
-  $('routeConfirmation').innerHTML=pendingRoute?`<div><strong>确认沿高亮路线移动到 ${esc(pendingRoute.node)}？</strong><span>${esc(own.position+' → '+pendingRoute.route.join(' → '))}</span></div><div class="routeConfirmActions"><button id="confirmMove" ${moving?'disabled':''}>确认移动</button><button id="cancelRoute" ${moving?'disabled':''}>取消并重新选牌</button></div>`:'';
+  $('routeConfirmation').innerHTML=pendingRoute?`<div><strong>确认沿高亮路线移动到 ${esc(pendingRoute.node)}？</strong><span>${esc(own.position+' → '+pendingRoute.route.join(' → '))}</span></div><div class="routeConfirmActions"><button id="confirmMove" ${moving?'disabled':''}>确认移动</button>${lockedCard?'':`<button id="cancelRoute" ${moving?'disabled':''}>取消并重新选牌</button>`}</div>`:'';
   $('choices').innerHTML=options.map((o,i)=>`<button data-option="${i}" class="${pendingRoute?.index===i?'routeChoiceActive':''}" ${moving?'disabled':''}>${esc(o.node)} · ${esc(snapshot.nodeTypes[o.node]||'建筑')} <small>经 ${esc(o.route.join(' → '))}</small></button>`).join('')+
-    `<button id="cancelMove" ${moving?'disabled':''}>取消选牌</button>`;
+    (lockedCard?'':`<button id="cancelMove" ${moving?'disabled':''}>取消选牌</button>`);
   $('destinations').innerHTML=options.map((o,i)=>({...o,index:i})).filter((o,i,all)=>all.findIndex(other=>other.node===o.node)===i).map(o=>{const [x,y]=snapshot.pos[o.node],type=snapshot.nodeTypes[o.node]||'建筑';return `<button class="destination ${pendingRoute?.node===o.node?'routeDestinationActive':''}" data-option="${o.index}" aria-label="终点 ${esc(o.node)}，${esc(type)}，${counts[o.node]} 条路线" title="${esc(o.node)} · ${esc(type)}；${counts[o.node]} 条路线可在下方选择" style="left:${mapPercent([x,y])[0]}%;top:${mapPercent([x,y])[1]}%" ${moving?'disabled':''}><span class="destinationHalo" aria-hidden="true"></span></button>`;}).join('');
   document.querySelectorAll('[data-option]').forEach(el=>el.onclick=()=>{if(moving)return;const index=Number(el.dataset.option),choice=options[index];pendingRoute={cardId:selected.id,from:own.position,node:choice.node,route:[...choice.route],index};renderCards();});
   if($('confirmMove'))$('confirmMove').onclick=async()=>{if(moving||!pendingRoute)return;const {cardId,route}=pendingRoute,kind=moveKind;moving=true;renderCards();const ok=await action(kind==='extra'?'extra-move':'move',{cardId,route});moving=false;if(ok){selected=null;pendingRoute=null;}renderCards();};
   if($('cancelRoute'))$('cancelRoute').onclick=cancelRouteSelection;
-  $('cancelMove').onclick=cancelRouteSelection;
+  if($('cancelMove'))$('cancelMove').onclick=cancelRouteSelection;
 }
 function cancelRouteSelection(){selected=null;pendingRoute=null;setGameView('hand');renderCards();}
 function clearRouteChoices(){$('route').textContent='';$('routeConfirmation').innerHTML='';$('choices').innerHTML='';$('destinations').innerHTML='';renderRoutePreview();}
@@ -455,7 +496,7 @@ function renderPreview(){
   const own=snapshot.teams[snapshot.teamId],card=own.hand.find(c=>c.id===preview.cardId);
   if(!card){preview=null;renderPreview();return;}
   const usable=preview.mode!=='use'||cardUsable(own,card);
-  const canPlay=preview.mode!=='view'&&usable&&snapshot.canAct!==false&&!own.pendingTarget&&!own.pendingCopy&&!own.pendingReroll&&!snapshot.pendingAction;
+  const canPlay=!own.lockedMoveCardId&&preview.mode!=='view'&&usable&&snapshot.canAct!==false&&!own.pendingTarget&&!own.pendingCopy&&!own.pendingReroll&&!snapshot.pendingAction;
   $('cardPreview').innerHTML=`<div class="previewBody cardOnly"><img src="${esc(card.image)}" alt="${esc(card.name)}"><div class="previewActions"><button id="playPreview" ${canPlay?'':'disabled'}>打出</button><button id="backPreview">取消</button></div></div>`;
   $('cardPreview').classList.add('show');
   $('backPreview').onclick=()=>{preview=null;renderPreview();};
@@ -513,13 +554,13 @@ function renderPending(){
       if(!pending.targetTeam)controls=id===pending.triggerTeam?`<p>指定另一队查看你的手牌并决定是否交换：</p><div class="testActions">${'ABC'.split('').filter(team=>team!==id).map(team=>`<button data-swap-target="${team}">${team} 队</button>`).join('')}</div>`:`<p class="notice">等待 ${esc(pending.triggerTeam)} 队指定目标</p>`;
       else if(id===pending.targetTeam){
         const choices=(cards,attribute,selected)=>cards.map(card=>`<button class="misfortuneHandChoice ${selected===card.id?'chosen':''}" ${attribute}="${esc(card.id)}" aria-pressed="${selected===card.id}"><img src="${esc(card.image)}" alt=""><span>${esc(card.name)}</span></button>`).join('');
-        controls=`<p>你可以选自己的一张牌，交换 ${esc(pending.triggerTeam)} 队的一张牌；也可以放弃。</p><strong>${esc(pending.triggerTeam)} 队手牌</strong><div class="misfortuneHandChoices">${choices(pending.sourceHand||[],'data-swap-source',swapSourceId)}</div><strong>你的手牌</strong><div class="misfortuneHandChoices">${choices(own.hand,'data-swap-own',swapOwnId)}</div><div class="testActions"><button id="confirmMisfortuneSwap" ${swapSourceId&&swapOwnId?'':'disabled'}>确认交换</button><button id="declineMisfortuneSwap">不交换</button></div>`;
+        controls=`<p>你可以选自己的一张牌，交换 ${esc(pending.triggerTeam)} 队的一张牌；也可以放弃。</p><strong>${esc(pending.triggerTeam)} 队手牌</strong><div class="misfortuneHandChoices">${choices(pending.sourceHand||[],'data-swap-source',swapSourceId)}</div><strong>你的手牌</strong><div class="misfortuneHandChoices">${choices(own.hand.filter(card=>card.id!==own.lockedMoveCardId),'data-swap-own',swapOwnId)}</div><div class="testActions"><button id="confirmMisfortuneSwap" ${swapSourceId&&swapOwnId?'':'disabled'}>确认交换</button><button id="declineMisfortuneSwap">不交换</button></div>`;
       }else controls=`<p class="notice">等待 ${esc(pending.targetTeam)} 队决定是否交换手牌</p>`;
     }
     if(pending.kind==='pass'){
       const submitted=pending.submitted||[];
       controls=`<p>A→B、B→C、C→A，每队各选择两张手牌；三队选定后同时传递。</p><p class="notice">${'ABC'.split('').map(team=>`${team} 队${submitted.includes(team)?'已选好':'待选择'}`).join(' · ')}</p>`;
-      if(id&&!submitted.includes(id))controls+=`<div class="misfortuneHandChoices">${own.hand.map(card=>`<button class="misfortuneHandChoice ${passCardIds.has(card.id)?'chosen':''}" data-pass-card="${esc(card.id)}" aria-pressed="${passCardIds.has(card.id)}"><img src="${esc(card.image)}" alt=""><span>${esc(card.name)}</span></button>`).join('')}</div><button id="confirmPassCards" ${passCardIds.size===2?'':'disabled'}>确认传递两张</button>`;
+      if(id&&!submitted.includes(id))controls+=`<div class="misfortuneHandChoices">${own.hand.filter(card=>card.id!==own.lockedMoveCardId).map(card=>`<button class="misfortuneHandChoice ${passCardIds.has(card.id)?'chosen':''}" data-pass-card="${esc(card.id)}" aria-pressed="${passCardIds.has(card.id)}"><img src="${esc(card.image)}" alt=""><span>${esc(card.name)}</span></button>`).join('')}</div><button id="confirmPassCards" ${passCardIds.size===2?'':'disabled'}>确认传递两张</button>`;
     }
     $('pendingAction').innerHTML=`<div class="battle"><div class="drawnCard"><img src="${esc(pending.card.image)}" alt="${esc(pending.card.name)}"><span><b>厄运：${esc(pending.card.name)}</b><br>${esc(pending.card.effect)}</span></div>${controls}</div>`;
     if($('ransomMoney'))$('ransomMoney').onclick=()=>action('misfortune-ransom',{payment:'money'});

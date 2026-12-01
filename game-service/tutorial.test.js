@@ -17,6 +17,9 @@ test('player can finish every tutorial scene with the live rules',()=>{
   const start=tutorial.publicState(progress);
   assert.equal(start.tutorial.scene,1);
   assert.equal(start.canAct,true);
+  assert.equal(start.teams.A.treasureChoices.length,3);
+  tutorial.apply(progress,'choose-treasure',{id:'prototype'});
+  assert.equal(progress.room.teams.A.score,1);
   for(const [index,scene] of tutorial.scenes.entries()){
     for(const action of scene.steps)tutorial.apply(progress,action,payload(progress,scene,action));
     const record=progress.room.records.at(-1);
@@ -37,6 +40,10 @@ test('player can finish every tutorial scene with the live rules',()=>{
 
 test('wrong action and route leave tutorial progress untouched',()=>{
   const progress=tutorial.create(user);
+  assert.throws(()=>tutorial.apply(progress,'move',payload(progress,tutorial.scenes[0],'move')),/选择宝物/);
+  assert.throws(()=>tutorial.apply(progress,'choose-treasure',{id:'invalid'}),/宝物选项无效/);
+  tutorial.apply(progress,'choose-treasure',{id:'prototype'});
+  assert.throws(()=>tutorial.apply(progress,'choose-treasure',{id:'prototype'}),/手牌/);
   assert.throws(()=>tutorial.apply(progress,'end-turn',{}),/手牌/);
   assert.equal(progress.step,0);
   assert.throws(()=>tutorial.apply(progress,'move',{cardId:progress.room.teams.A.hand[0].id,route:['R2']}),/提示路线/);
@@ -46,9 +53,40 @@ test('wrong action and route leave tutorial progress untouched',()=>{
 
 test('saved progress can resume and a new run starts from scene one',()=>{
   const progress=tutorial.create(user);
+  tutorial.apply(progress,'choose-treasure',{id:'prototype'});
   tutorial.apply(progress,'move',payload(progress,tutorial.scenes[0],'move'));
   const saved=JSON.parse(JSON.stringify(progress));
+  saved.room.teams.A.treasure=null;
+  saved.room.teams.A.treasureChoices=['prototype','slow_misfortune','archaeology'];
+  assert.equal(tutorial.publicState(saved).teams.A.treasure,'none');
   tutorial.apply(saved,'reserve-member',{memberId:user.id});
   assert.equal(saved.step,2);
   assert.equal(tutorial.create(user).step,0);
 });
+
+for(const id of ['slow_misfortune','archaeology','dig','riot']){
+  test(`player can finish the tutorial with ${id}`,()=>{
+    const progress=tutorial.create(user);
+    const team=progress.room.teams.A;
+    if(!team.treasureChoices.includes(id))team.treasureChoices[0]=id;
+    tutorial.apply(progress,'choose-treasure',{id});
+    const treasureActions=[];
+    while(!progress.completed){
+      const scene=tutorial.scenes[progress.scene];
+      const action=scene.steps[progress.step];
+      if(team.pendingTreasureDig){
+        treasureActions.push('treasure-dig');
+        tutorial.apply(progress,'treasure-dig',{cardIds:[]});
+      }else if(team.pendingTreasureReroll){
+        treasureActions.push('treasure-reroll');
+        tutorial.apply(progress,'treasure-reroll',{again:true});
+      }else if(action==='misfortune-target'&&progress.room.pendingMisfortuneChoice?.target==='A'){
+        treasureActions.push('misfortune-pick');
+        tutorial.apply(progress,'misfortune-pick',{index:0});
+      }else tutorial.apply(progress,action,payload(progress,scene,action));
+    }
+    const expected={slow_misfortune:[],archaeology:['treasure-reroll'],dig:['treasure-dig','treasure-dig'],riot:['misfortune-pick']};
+    assert.deepEqual(treasureActions,expected[id]);
+    if(id==='slow_misfortune')assert.equal(team.treasureCharges,1);
+  });
+}

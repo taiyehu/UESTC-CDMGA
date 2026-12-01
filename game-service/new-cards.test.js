@@ -284,6 +284,24 @@ test('反转了清除 debuff 并抽等量 buff，燃起来了奖励下一次战�
   assert.equal(battle.team.nextBattleWinBonus,2);
 });
 
+test('反转了将生效中的快速贷款换成一个 Buff，之后移动不再还款',()=>{
+  const {room,team,who,card}=arrive('card28','B');
+  team.loanActive=true;
+  team.misfortuneShield=1;
+  room.randomInt=()=>0;
+  game.useCard(room,who,card.id);
+  assert.equal(team.loanActive,false);
+  assert.equal(team.eventShield,1);
+  game.endTurn(room,who);
+  const mover=team.hand.find(other=>other.move!==7&&
+    !['score_move_fee','teleport_move_fee_tax','score_skip_if_moved'].includes(other.effect_type));
+  mover.move=1;
+  const money=team.money;
+  game.move(room,who,mover.id,['R2']);
+  assert.equal(team.money,money-20);
+  assert.equal(room.moneyChanges.some(change=>change.reason==='快速贷款还款'),false);
+});
+
 test('记忆工厂支付 250 金钱后仅重放卡牌，零號車輛允许自选下次步数',()=>{
   const replay=arrive('card30','Arcaea');
   replay.team.lastResolvedCard=HAND.find(card=>card.id==='card2');
