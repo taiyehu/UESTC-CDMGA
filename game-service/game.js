@@ -36,7 +36,7 @@ function hydrate(room) {
     t.members??=[];t.pendingEvent??=false;
     t.pendingMisfortuneCard??=null;t.skipNextTurn??=false;t.extraCardUsesThisRound??=0;
     t.nextBattleWinBonus??=0;t.chooseNextSteps??=false;t.doubleEvent??=false;t.nextIncomingBattleShield??=0;t.ambushPermanent??=false;t.ambushCurrentCharges??=0;
-    t.lastResolvedCard??=null;t.lastHouse??=null;
+    t.lastResolvedCard??=null;t.lastHouse??=null;t.debuffOrder??=0;
     t.battleRescue??=0;t.freeSongBattle??=t.freeSongChallenge||0;t.linkedTeamId??=null;t.nextBattleDebuff??=0;t.nextTriggeredBattlePenalty??=0;t.pendingDiscard??=null;t.pendingRedraw??=false;t.pendingCopy??=false;
     if(t.nextBattleDebuff<0){t.nextTriggeredBattlePenalty+=-t.nextBattleDebuff;t.nextBattleDebuff=0;}
     if(t.awaitingEnd){const current=room.records?.findLast(r=>r.team===t.id&&r.round===t.round);if(current)delete current.defenderUnavailable;}
@@ -81,7 +81,7 @@ function newTeam(id,randomInt,initialMoney,initialIncome,start) {
     battleRescue:0,freeSongBattle:0,linkedTeamId:null,nextBattleDebuff:0,nextTriggeredBattlePenalty:0,
     pendingChallenge:null,pendingTeleport:false,pendingExtraMove:false,pendingTarget:null,pendingDiscard:null,pendingRedraw:false,pendingCopy:false,pendingReroll:null,pendingMisfortuneCard:null,
     discardAbility:false,discardedRound:0,houseActionDone:false,debuffs:[],debuffShield:0,nextBattleModifier:0,
-    loanActive:false,maxCardUses:1,extraCardUsesThisRound:0,cardUsesThisRound:0,skipNextTurn:false,arcaeaVisitIncome:false,fanshiVisitMoney:0,
+    loanActive:false,loanDebuffOrder:null,debuffOrder:0,maxCardUses:1,extraCardUsesThisRound:0,cardUsesThisRound:0,skipNextTurn:false,arcaeaVisitIncome:false,fanshiVisitMoney:0,
     treasure:null,treasureChoices:[],treasureCharges:0,pendingTreasureDig:false,pendingTreasureReroll:null,firstMisfortuneProtected:false};
 }
 function makePile(cards,randomInt){return shuffle(cards.flatMap(card=>Array.from({length:card.quantity},()=>card)),randomInt);}
@@ -346,14 +346,24 @@ function treasureReroll(room,who,again){
   note(room,`${t.id} 队考古${again?'重掷':'保留首掷'}，掷出 ${roll}，获得 ${prize} 金钱`);
 }
 function consumeDebuffs(t){return t.debuffs.splice(0);}
+function blockDebuff(room,t,name){
+  if(t.debuffShield<=0)return false;
+  t.debuffShield--;
+  note(room,`${t.id} 队抵消了「${name}」的 debuff`);
+  return true;
+}
 function addDebuff(room,t,card){
-  if(t.debuffShield>0){t.debuffShield--;note(room,`${t.id} 队抵消了「${card.name}」的 debuff`);return;}
-  t.debuffs.push({id:card.id,name:card.name,effect:card.effect});
+  if(blockDebuff(room,t,card.name))return;
+  t.debuffs.push({id:card.id,name:card.name,effect:card.effect,order:++t.debuffOrder});
+}
+function clearLoan(t){
+  t.loanActive=false;
+  t.loanDebuffOrder=null;
 }
 function chargeLoan(room,t){
   if(!t.loanActive)return;
   if(t.money>=25)changeMoney(room,t,-25,'快速贷款还款');
-  else{changeScore(room,t,-3,'快速贷款违约');t.loanActive=false;note(room,`${t.id} 队无法支付快速贷款，−3 分并失去贷款效果`);}
+  else{changeScore(room,t,-3,'快速贷款违约');clearLoan(t);note(room,`${t.id} 队无法支付快速贷款，−3 分并失去贷款效果`);}
 }
 function refundFinalTax(room,t,record,reason){
   if(!record||record.taxRefunded)return 0;
@@ -400,7 +410,13 @@ function applyCardEffect(room,t,card,record){
       t.houseActionDone=true;
       if(record)record.houseActionSkipped=true;
       break;
-    case 'loan':changeMoney(room,t,card.effectValue,card.name);t.loanActive=true;break;
+    case 'loan':
+      changeMoney(room,t,card.effectValue,card.name);
+      if(!blockDebuff(room,t,'快速贷款还款')){
+        t.loanActive=true;
+        t.loanDebuffOrder=++t.debuffOrder;
+      }
+      break;
     case 'score_double_use':changeScore(room,t,card.effectValue,card.name);t.maxCardUses=card.effectAux;break;
     case 'score_income':changeScore(room,t,card.effectValue,card.name);changeIncome(room,t,card.effectAux,card.name);break;
     case 'score_income_arcaea_visit':changeScore(room,t,card.effectValue,card.name);changeIncome(room,t,card.effectAux,card.name);t.arcaeaVisitIncome=true;break;
@@ -408,7 +424,7 @@ function applyCardEffect(room,t,card,record){
     case 'money_extra_use':changeMoney(room,t,card.effectValue,card.name);t.extraCardUsesThisRound+=card.effectAux;break;
     case 'clear_debuff_draw_buff':{
       const count=t.debuffs.length+(t.nextBattleDebuff<0?1:0)+t.nextTriggeredBattlePenalty+(t.loanActive?1:0);
-      t.debuffs=[];t.nextBattleDebuff=0;t.nextTriggeredBattlePenalty=0;t.loanActive=false;
+      t.debuffs=[];t.nextBattleDebuff=0;t.nextTriggeredBattlePenalty=0;clearLoan(t);
       const buffs=['eventShield','misfortuneShield','debuffShield'];
       for(let i=0;i<count;i++)t[buffs[room.randomInt(buffs.length)]]++;
       note(room,`${t.id} 队清除 ${count} 个 debuff，抽取 ${count} 个抵消类 buff`);break;
@@ -782,7 +798,14 @@ function applyEvent(room,t,card,record){
   switch(card.effect_type){
     case 'money':record.event.moneyDelta=changeMoney(room,t,card.effectValue,card.name);break;
     case 'score':changeScore(room,t,card.effectValue,card.name);break;
-    case 'debuff_shield':if(t.debuffs.length)t.debuffs.pop();else t.debuffShield+=card.effectValue;break;
+    case 'debuff_shield':{
+      const latest=t.debuffs.at(-1);
+      // Older saves lack acquisition order. Preserve the last listed debuff's priority on ties.
+      if(t.loanActive&&(!latest||(t.loanDebuffOrder??0)>(latest.order??0)))clearLoan(t);
+      else if(latest)t.debuffs.pop();
+      else t.debuffShield+=card.effectValue;
+      break;
+    }
     case 'lowest_score':{
       const lowest=Math.min(...Object.values(room.teams).map(x=>x.score));
       for(const team of Object.values(room.teams))if(team.score===lowest)changeScore(room,team,card.effectValue,card.name,t.round);

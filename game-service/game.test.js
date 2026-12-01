@@ -653,6 +653,81 @@ test('新事件牌结算积分、debuff 防护、范式奖励与战斗修正',()
   assert.equal(battle.t.nextBattleModifier,0);
 });
 
+test('手感火热按获得顺序清除贷款或厄运，提前保护可抵消贷款还款',()=>{
+  const who={role:'team',id:'A'},host={role:'host'};
+  function move(room,from,route){
+    const team=room.teams.A;
+    if(team.awaitingEnd)finishOptionalTurn(room,who);
+    const mover=team.hand.find(card=>card.sourceId!=='card10'&&card.move!==7&&
+      !['score_move_fee','teleport_move_fee_tax','score_skip_if_moved'].includes(card.effect_type));
+    mover.move=route.length;team.position=from;
+    g.move(room,who,mover.id,route);
+  }
+  function heat(room){
+    room.eventDeck=[EVENTS.find(card=>card.id==='event3')];
+    move(room,'R4',['P2']);
+    if(room.teams.A.pendingEvent)g.skipUse(room,who);
+  }
+  function misfortune(room){
+    room.misfortuneDeck=[MISFORTUNES.find(card=>card.id==='mis6')];
+    move(room,'R2',['B','R8']);
+    if(room.teams.A.pendingMisfortuneCard)g.skipUse(room,who);
+  }
+  function takeLoan(room,beforeResolve=()=>{}){
+    const team=room.teams.A;
+    const loan=team.hand.find(card=>card.sourceId==='card10')||team.deck.find(card=>card.sourceId==='card10');
+    if(!team.hand.includes(loan)){
+      const index=team.deck.indexOf(loan);
+      [team.hand[0],team.deck[index]]=[loan,team.hand[0]];
+    }
+    move(room,'A2',['Arcaea']);
+    const money=team.money;
+    g.useCard(room,who,loan.id);
+    beforeResolve();
+    g.resolveChallenge(room,host,'A',true);
+    assert.equal(team.money,money+400);
+  }
+
+  const loanFirst=g.createRoom({seed:'heat-loan-first'});
+  takeLoan(loanFirst);misfortune(loanFirst);heat(loanFirst);
+  assert.equal(loanFirst.teams.A.loanActive,true);
+  assert.equal(loanFirst.teams.A.debuffs.length,0);
+
+  const misfortuneFirst=g.createRoom({seed:'heat-misfortune-first'});
+  takeLoan(misfortuneFirst,()=>{
+    // A misfortune can arrive while the loan challenge is awaiting adjudication.
+    misfortuneFirst.pendingMisfortuneChoice={triggerTeam:'A',target:'B',cards:[MISFORTUNES.find(card=>card.id==='mis6')]};
+    g.misfortunePick(misfortuneFirst,{role:'team',id:'B'},0);
+  });
+  const saved=g.hydrate(JSON.parse(JSON.stringify(misfortuneFirst)));
+  heat(saved);
+  assert.equal(saved.teams.A.loanActive,false);
+  assert.equal(saved.teams.A.debuffs[0].id,'mis6');
+  const money=saved.teams.A.money;
+  move(saved,'R1',['R2']);
+  assert.equal(saved.teams.A.money,money-20);
+
+  const protectedRoom=g.createRoom({seed:'heat-before-loan'});
+  heat(protectedRoom);
+  assert.equal(protectedRoom.teams.A.debuffShield,1);
+  takeLoan(protectedRoom);
+  assert.equal(protectedRoom.teams.A.loanActive,false);
+  assert.equal(protectedRoom.teams.A.debuffShield,0);
+
+  const legacy=g.createRoom({seed:'heat-legacy'});
+  const legacyTeam=legacy.teams.A;
+  delete legacyTeam.debuffOrder;delete legacyTeam.loanDebuffOrder;
+  legacyTeam.loanActive=true;
+  legacyTeam.debuffs=[{id:'mis6',name:'静音灵'}];
+  const restored=g.hydrate(JSON.parse(JSON.stringify(legacy)));
+  heat(restored);
+  assert.equal(restored.teams.A.loanActive,true);
+  assert.equal(restored.teams.A.debuffs.length,0);
+  heat(restored);
+  assert.equal(restored.teams.A.loanActive,false);
+  assert.equal(restored.teams.A.debuffShield,0);
+});
+
 test('新厄运牌结算全队金钱与下次挑战的 debuff',()=>{
   const pass=id=>{
     const room=g.createRoom({seed:`new-misfortune-${id}`,initialMoney:101}),t=room.teams.A;
