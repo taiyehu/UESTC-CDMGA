@@ -101,16 +101,17 @@ function choose(room, seat, strategy, humanSeats) {
       if(pending.triggerTeam===seat&&!pending.targetTeam)return act('misfortune-swap-target',{target:leader});
       if(pending.targetTeam!==seat)return null;
       const source=room.teams[pending.triggerTeam];
-      const wanted=[...source.hand].sort((a,b)=>cardValue(b,strategy)-cardValue(a,strategy))[0];
-      const offered=[...team.hand].sort((a,b)=>cardValue(a,strategy)-cardValue(b,strategy))[0];
+      const wanted=game.unlockedHand(source).sort((a,b)=>cardValue(b,strategy)-cardValue(a,strategy))[0];
+      const offered=game.unlockedHand(team).sort((a,b)=>cardValue(a,strategy)-cardValue(b,strategy))[0];
       return wanted&&offered&&cardValue(wanted,strategy)>cardValue(offered,strategy)?act('misfortune-swap',{accept:true,sourceCardId:wanted.id,ownCardId:offered.id}):act('misfortune-swap',{accept:false});
     }
-    if(pending.kind==='pass')return pending.submitted[seat]?null:act('misfortune-pass-cards',{cardIds:[...team.hand].sort((a,b)=>cardValue(a,strategy)-cardValue(b,strategy)).slice(0,2).map(card=>card.id)});
+    if(pending.kind==='pass')return pending.submitted[seat]?null:act('misfortune-pass-cards',{cardIds:game.unlockedHand(team).sort((a,b)=>cardValue(a,strategy)-cardValue(b,strategy)).slice(0,2).map(card=>card.id)});
   }
   if (team.pendingChallenge) return null;
   if (team.pendingDiscard) {
     const target = room.teams[team.pendingDiscard];
-    return target?.hand.length ? act('discard-target-card', { cardId: target.hand[0].id }) : null;
+    const card=target&&game.unlockedHand(target)[0];
+    return card ? act('discard-target-card', { cardId: card.id }) : null;
   }
   if (team.pendingRedraw) return act('redraw-card', { cardId: [...team.hand].sort((a,b)=>cardValue(a,strategy)-cardValue(b,strategy))[0].id });
   if (team.pendingCopy) return act('copy-card', { cardId: [...team.hand].sort((a,b)=>cardValue(b,strategy)-cardValue(a,strategy))[0].id });

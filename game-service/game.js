@@ -205,7 +205,7 @@ function visibleMisfortuneEffect(room,who){
   return {id:pending.id,kind:pending.kind,triggerTeam:pending.triggerTeam,targetTeam:pending.targetTeam||null,round:pending.round,
     card:{id:pending.card.id,name:pending.card.name,image:pending.card.image,effect:pending.card.effect},
     submitted:Object.keys(pending.submitted||{}),
-    ...(pending.kind==='swap'&&(who.role==='host'||who.id===pending.targetTeam)?{sourceHand:room.teams[pending.triggerTeam].hand.map(c=>({id:c.id,name:c.name,image:c.image,move:c.move,effect:c.effect}))}:{})};
+    ...(pending.kind==='swap'&&(who.role==='host'||who.id===pending.targetTeam)?{sourceHand:unlockedHand(room.teams[pending.triggerTeam]).map(c=>({id:c.id,name:c.name,image:c.image,move:c.move,effect:c.effect}))}:{})};
 }
 function refreshCardImages(value,seen=new WeakSet()){
   if(!value||typeof value!=='object'||seen.has(value))return;
@@ -275,18 +275,25 @@ function state(room,who) {
       pendingDiscard:id===who.id||who.role==='host'?t.pendingDiscard:undefined,
       pendingRedraw:id===who.id||who.role==='host'?t.pendingRedraw:undefined,
       pendingCopy:id===who.id||who.role==='host'?t.pendingCopy:undefined,
-      pendingDiscardCards:id===who.id&&t.pendingDiscard?room.teams[t.pendingDiscard].hand.map(c=>({id:c.id,name:c.name,image:c.image})):undefined,
+      pendingDiscardCards:id===who.id&&t.pendingDiscard?unlockedHand(room.teams[t.pendingDiscard]).map(c=>({id:c.id,name:c.name,image:c.image})):undefined,
       pendingReroll:id===who.id||who.role==='host'?t.pendingReroll:undefined,
       pendingMisfortuneCard:id===who.id||who.role==='host'?t.pendingMisfortuneCard:undefined,
-      ...(who.role==='host'||id===who.id?{pendingRoll:t.pendingRoll}:{}),
+      ...(who.role==='host'||id===who.id?{pendingRoll:t.pendingRoll,lockedMoveCardId:lockedMoveCardId(t)}:{}),
       ...(who.role==='host'||id===who.id?{hand:t.hand}: {})}])),
     records:visible,battles:room.battles.filter(b=>who.role==='host'||visible.some(r=>r.id===b.first||r.id===b.second)),
     log:who.role==='host'?room.log:[],graph:GRAPH,pos:POS,nodeTypes:NODE_TYPES,house:[...HOUSE]};
+}
+function lockedMoveCardId(t){return t.chooseNextSteps?null:t.pendingRoll?.cardId??null;}
+function unlockedHand(t){const locked=lockedMoveCardId(t);return t.hand.filter(card=>card.id!==locked);}
+function requireRolledMove(t,cardId){
+  const locked=lockedMoveCardId(t);
+  if(locked&&locked!==cardId)throw Error('问号牌已掷骰，请确认使用这张牌移动');
 }
 function roll(room,who,cardId,value){
   if(who.role!=='team')throw Error('只有队伍可以掷骰');
   const t=room.teams[who.id],card=t.hand.find(c=>c.id===cardId);
   if(t.awaitingEnd&&!t.pendingExtraMove)throw Error('当前不能掷骰移动');
+  requireRolledMove(t,cardId);
   if(!card||card.move!==7&&!t.chooseNextSteps)throw Error('只能为问号牌掷骰或选择下一次移动步数');
   if(t.pendingRoll?.cardId===cardId)return t.pendingRoll.value;
   if(t.chooseNextSteps&&(!Number.isInteger(value)||value<1||value>6))throw Error('请选择 1 到 6 步');
@@ -298,7 +305,8 @@ function consumeCard(room,t,index){
   const [card]=t.hand.splice(index,1);t.discard.push(card);
   let shuffled=false;
   if(t.deck.length===0){t.deck=shuffle(t.discard,room.randomInt);t.discard=[];shuffled=true;}
-  const drawn=t.deck.shift();t.hand.push(drawn);t.pendingRoll=null;
+  const drawn=t.deck.shift();t.hand.push(drawn);
+  if(!lockedMoveCardId(t)||t.pendingRoll.cardId===card.id)t.pendingRoll=null;
   room.cardFlows.push({id:randomId(),team:t.id,spent:{id:card.id,name:card.name,image:card.image},drawn:{id:drawn.id,name:drawn.name,image:drawn.image},shuffled,time:Date.now()});
   room.cardFlows=room.cardFlows.slice(-120);
   return {card,shuffled};
@@ -399,7 +407,8 @@ function applyCardEffect(room,t,card,record){
     case 'score_fanshi_visit':changeScore(room,t,card.effectValue,card.name);t.fanshiVisitMoney=card.effectAux;break;
     case 'money_extra_use':changeMoney(room,t,card.effectValue,card.name);t.extraCardUsesThisRound+=card.effectAux;break;
     case 'clear_debuff_draw_buff':{
-      const count=t.debuffs.length+(t.nextBattleDebuff<0?1:0)+t.nextTriggeredBattlePenalty;t.debuffs=[];t.nextBattleDebuff=0;t.nextTriggeredBattlePenalty=0;
+      const count=t.debuffs.length+(t.nextBattleDebuff<0?1:0)+t.nextTriggeredBattlePenalty+(t.loanActive?1:0);
+      t.debuffs=[];t.nextBattleDebuff=0;t.nextTriggeredBattlePenalty=0;t.loanActive=false;
       const buffs=['eventShield','misfortuneShield','debuffShield'];
       for(let i=0;i<count;i++)t[buffs[room.randomInt(buffs.length)]]++;
       note(room,`${t.id} 队清除 ${count} 个 debuff，抽取 ${count} 个抵消类 buff`);break;
@@ -574,6 +583,7 @@ function discardTargetCard(room,who,cardId){
   if(!target||room.pendingAuction||room.pendingMisfortuneChoice)throw Error('当前没有待弃牌的队伍');
   const index=target.hand.findIndex(c=>c.id===cardId);
   if(index<0)throw Error('这张牌不在目标队伍手牌中');
+  if(lockedMoveCardId(target)===cardId)throw Error('不能弃掉已掷骰的移动牌');
   const {card}=consumeCard(room,target,index);t.pendingDiscard=null;
   note(room,`${t.id} 队令 ${target.id} 队丢弃「${card.name}」并补牌`);
 }
@@ -629,6 +639,7 @@ function extraMove(room,who,cardId,route){
   if(who.role!=='team')throw Error('只有队伍可以额外移动');
   const t=room.teams[who.id],index=t.hand.findIndex(c=>c.id===cardId);
   if(!t.pendingExtraMove||index<0||room.pendingAuction||room.pendingMisfortuneChoice)throw Error('当前不能额外移动');
+  requireRolledMove(t,cardId);
   const card=t.hand[index],steps=t.chooseNextSteps||card.move===7?t.pendingRoll?.cardId===cardId?t.pendingRoll.value:null:card.move;
   if(steps===null)throw Error('问号牌需要先掷骰');
   if(!Array.isArray(route)||route.length<1||route.length>steps)throw Error('额外移动步数不正确');
@@ -909,6 +920,7 @@ function misfortuneSwap(room,who,accept,sourceCardId,ownCardId){
     const source=room.teams[pending.triggerTeam],target=room.teams[who.id];
     const sourceIndex=source.hand.findIndex(c=>c.id===sourceCardId),targetIndex=target.hand.findIndex(c=>c.id===ownCardId);
     if(sourceIndex<0||targetIndex<0)throw Error('请选择双方当前持有的手牌');
+    if(lockedMoveCardId(source)===sourceCardId||lockedMoveCardId(target)===ownCardId)throw Error('不能交换已掷骰的移动牌');
     const sourceCard=source.hand[sourceIndex],targetCard=target.hand[targetIndex];
     source.hand[sourceIndex]=targetCard;target.hand[targetIndex]=sourceCard;
     if(source.pendingRoll?.cardId===sourceCardId)source.pendingRoll=null;
@@ -921,6 +933,7 @@ function misfortunePassCards(room,who,cardIds){
   const pending=room.pendingMisfortuneEffect;
   if(currentPendingKind(room)!=='misfortuneEffect'||pending?.kind!=='pass'||who.role!=='team'||pending.submitted[who.id])throw Error('当前不能传递手牌');
   if(!Array.isArray(cardIds)||cardIds.length!==2||new Set(cardIds).size!==2||cardIds.some(id=>!room.teams[who.id].hand.some(c=>c.id===id)))throw Error('请选择两张不同的本队手牌');
+  if(cardIds.includes(lockedMoveCardId(room.teams[who.id])))throw Error('不能传递已掷骰的移动牌');
   pending.submitted[who.id]=[...cardIds];
   note(room,`${who.id} 队已为「${pending.card.name}」选好两张传递手牌`);
   if('ABC'.split('').every(id=>pending.submitted[id])){
@@ -972,6 +985,7 @@ function move(room,who,cardId,route) {
   const t=room.teams[who.id], idx=t.hand.findIndex(c=>c.id===cardId);
   if(t.awaitingEnd)throw Error('请先结束当前回合');
   if(idx<0) throw Error('这张牌不在手牌中');
+  requireRolledMove(t,cardId);
   const card=t.hand[idx];
   const steps=t.chooseNextSteps||card.move===7?t.pendingRoll?.cardId===cardId?t.pendingRoll.value:null:card.move;
   if(steps===null)throw Error('问号牌需要先掷骰');
@@ -1120,4 +1134,4 @@ function battle(room,who,battleId,winner) {
   activateBattles(room);
   evaluateEnd(room);
 }
-module.exports={GRAPH,POS,HAND,TREASURES,hydrate,createRoom,reset,join,viewer,state,chooseTreasure,resolveTreasureDig,treasureReroll,roll,useCard,counterResponse,skipUse,resolveChallenge,chooseCardTarget,discardTargetCard,redrawCard,copyHandCard,resolveReroll,teleport,extraMove,discardCard,houseAction,bid,misfortuneTarget,misfortunePick,misfortuneRansom,misfortuneSwapTarget,misfortuneSwap,misfortunePassCards,currentPendingKind,move,reserveMember,endTurn,forceEndTurn,money,score,battle,evaluateEnd,finishByScores,eligibleMembers,canUse};
+module.exports={GRAPH,POS,HAND,TREASURES,hydrate,createRoom,reset,join,viewer,state,chooseTreasure,resolveTreasureDig,treasureReroll,roll,useCard,counterResponse,skipUse,resolveChallenge,chooseCardTarget,discardTargetCard,redrawCard,copyHandCard,resolveReroll,teleport,extraMove,discardCard,houseAction,bid,misfortuneTarget,misfortunePick,misfortuneRansom,misfortuneSwapTarget,misfortuneSwap,misfortunePassCards,currentPendingKind,move,reserveMember,endTurn,forceEndTurn,money,score,battle,evaluateEnd,finishByScores,eligibleMembers,canUse,unlockedHand};

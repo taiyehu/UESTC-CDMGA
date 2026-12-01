@@ -62,25 +62,60 @@ function create(user,resetCount=0) {
   prepareScene(progress);
   return progress;
 }
+function tutorialTeam(progress) {
+  const team=progress.room.teams.A;
+  // Existing saves may have moved before the tutorial supported choosing a treasure.
+  if(!team.treasure&&(progress.scene>0||progress.step>0||progress.completed)){
+    team.treasure='none';
+    team.treasureChoices=[];
+  }else if(!team.treasure&&!team.treasureChoices?.length){
+    team.treasureChoices=['prototype','slow_misfortune','archaeology'];
+  }
+  return team;
+}
 function publicState(progress) {
+  const team=tutorialTeam(progress);
   const state=game.state(game.hydrate(progress.room),who);
   const scene=scenes[progress.scene];
+  let instruction=scene.hints[progress.step];
+  if(!team.treasure)instruction='从三件宝物中选择一件，再开始第一次移动。';
+  else if(team.pendingTreasureDig)instruction='挖宝已触发。选择领取收入，或弃牌并抽取等量手牌。';
+  else if(team.pendingTreasureReroll)instruction='考古已触发。选择保留点数或重掷一次。';
+  else if(progress.room.pendingMisfortuneChoice?.target==='A')instruction='暴乱关系已触发。自己选择一张厄运牌。';
+  else if(scene.steps[progress.step]==='reserve-member'&&progress.scene===4&&team.treasure==='slow_misfortune')instruction='停止! 已抵消本次厄运。选择留守队员。';
   return {...state, canAct:!progress.completed, tutorial:{scene:progress.scene+1,total:scenes.length,
     title:progress.completed?'教程完成':scene.title,
-    instruction:progress.completed?'你已经体验了全部常见格子和三座建筑，可以开始正式游戏或从头练习。':scene.hints[progress.step],
+    instruction:progress.completed?'你已经体验了全部常见格子和三座建筑，可以开始正式游戏或从头练习。':instruction,
     completed:progress.completed, finalPractice:progress.scene===scenes.length-1}};
 }
 function apply(progress,action,payload={}) {
   if(progress.completed)throw Error('教程已完成，可选择重新开始');
+  const team=tutorialTeam(progress);
   game.hydrate(progress.room);
+  if(!team.treasure){
+    if(action!=='choose-treasure')throw Error('请先选择宝物');
+    game.chooseTreasure(progress.room,who,payload.id);
+    return progress;
+  }
+  if(team.pendingTreasureDig){
+    if(action!=='treasure-dig')throw Error('请先结算挖宝');
+    game.resolveTreasureDig(progress.room,who,payload.cardIds);
+    return progress;
+  }
+  if(team.pendingTreasureReroll){
+    if(action!=='treasure-reroll')throw Error('请先决定是否重掷');
+    game.treasureReroll(progress.room,who,payload.again);
+    return progress;
+  }
   const scene=scenes[progress.scene],expected=scene.steps[progress.step];
-  if(action!==expected)throw Error(scene.hints[progress.step]||'请先完成当前步骤');
-  const team=progress.room.teams.A;
+  const selfChooses=expected==='misfortune-target'&&progress.room.pendingMisfortuneChoice?.target==='A';
+  if(selfChooses?action!=='misfortune-pick':action!==expected)throw Error(selfChooses?'请选择一张厄运牌':scene.hints[progress.step]||'请先完成当前步骤');
   if(action==='move'){
     const chosen=team.hand.find(item=>item.id===payload.cardId);
     if(!chosen||chosen.move!==scene.route.length||JSON.stringify(payload.route)!==JSON.stringify(scene.route))
       throw Error(`请选择 ${scene.route.length} 步手牌，沿提示路线移动到 ${scene.route.at(-1)}`);
     game.move(progress.room,who,payload.cardId,payload.route);
+    if(scene.steps[progress.step+1]==='misfortune-target'&&!progress.room.pendingMisfortuneChoice)progress.step++;
   }else if(action==='reserve-member')game.reserveMember(progress.room,who,payload.memberId);
   else if(action==='use-card'){
     if(team.hand.find(item=>item.id===payload.cardId)?.sourceId!=='card27')throw Error('请使用「找对关系」');
@@ -91,7 +126,8 @@ function apply(progress,action,payload={}) {
     if(payload.target!=='B')throw Error('请指定 B 队选牌');
     game.misfortuneTarget(progress.room,who,'B');
     game.misfortunePick(progress.room,{role:'team',id:'B'},0);
-  }else if(action==='end-turn')game.endTurn(progress.room,who);
+  }else if(action==='misfortune-pick')game.misfortunePick(progress.room,who,payload.index);
+  else if(action==='end-turn')game.endTurn(progress.room,who);
   progress.step++;
   if(progress.step===scene.steps.length){
     if(progress.scene===scenes.length-1)progress.completed=true;

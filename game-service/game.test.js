@@ -517,10 +517,34 @@ test('成品手牌按 CSV 点数移动，问号牌由服务器掷骰',()=>{
   assert.throws(()=>g.move(room,who,card7.id,['R1']),/掷骰/);
   const steps=g.roll(room,who,card7.id);assert.ok(steps>=1&&steps<=6);
   assert.equal(room.diceRolls.at(-1).value,steps);
+  const alternate=t.hand.find(c=>c.id!==card7.id);
+  const restored=g.hydrate(JSON.parse(JSON.stringify(room)));
+  assert.equal(g.state(restored,who).teams.A.lockedMoveCardId,card7.id);
+  assert.throws(()=>g.roll(restored,who,alternate.id),/已掷骰/);
+  assert.throws(()=>g.move(restored,who,alternate.id,['R1']),/已掷骰/);
+  assert.equal(g.roll(room,who,card7.id),steps);
+  assert.equal(room.diceRolls.length,1);
   let at=t.position;const route=[];for(let i=0;i<steps;i++){at=g.GRAPH[at][0];route.push(at);}
   const record=g.move(room,who,card7.id,route);
   assert.equal(record.card.steps,steps);assert.equal(record.card.name,'装腔作势');
   assert.equal(t.pendingRoll,null);
+});
+
+test('额外移动掷骰后锁定问号牌，其他队的弃牌效果保留待确认点数',()=>{
+  const room=g.createRoom({seed:'question-extra-lock'}),t=room.teams.A,who={role:'team',id:'A'};
+  const card=g.HAND.find(c=>c.id==='card7');
+  t.hand[0]={...card};
+  t.awaitingEnd=true;t.pendingExtraMove=true;t.position='A2';
+  const steps=g.roll(room,who,card.id);
+  assert.throws(()=>g.extraMove(room,who,t.hand[1].id,['Arcaea']),/已掷骰/);
+  room.teams.B.pendingDiscard='A';
+  const opponent={role:'team',id:'B'};
+  assert.throws(()=>g.discardTargetCard(room,opponent,card.id),/不能弃掉/);
+  g.discardTargetCard(room,opponent,t.hand[1].id);
+  assert.equal(t.pendingRoll.value,steps);
+  g.extraMove(room,who,card.id,['Arcaea']);
+  assert.equal(t.pendingRoll,null);
+  assert.equal(t.pendingExtraMove,false);
 });
 
 test('装腔作势仅在事件格可用，并抵消当前事件',()=>{
