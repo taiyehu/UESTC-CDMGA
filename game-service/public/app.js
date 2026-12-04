@@ -23,7 +23,7 @@ const cardUsable=(t,c)=>{
   if(t.money<c.cost)return false;
   if(c.effect_type==='redirect_misfortune')return t.canRedirectMisfortune;
   if(t.pendingMisfortuneCard)return t.position==='B'&&c.effect_type==='clear_debuff_draw_buff';
-  if(c.effect_type==='event_cancel_random')return t.pendingEvent;
+  if(c.effect_type==='event_cancel_random')return snapshot.nodeTypes[t.position]==='事件格'&&t.pendingEvent&&!t.eventShield;
   if(c.effect_type==='counter_other_card')return false;
   if(c.effect_type==='money_extra_use')return snapshot.nodeTypes[t.position]==='事件格';
   if(c.game_type==='all')return true;
@@ -404,7 +404,9 @@ function renderTurnControls(){
   if(!t.cardActionDone){
     const blocked=!!animations[snapshot.teamId]||!!snapshot.pendingAuction||!!snapshot.pendingMisfortuneChoice;
     const remaining=t.maxCardUses+t.extraCardUsesThisRound-t.cardUsesThisRound;
-    $('turnControls').innerHTML=`<div class="turnState">${t.pendingEvent?'事件格：可使用适用手牌，或翻开事件牌':`第 ${t.round} 回合 · 还可使用 ${remaining} 张适用手牌`} <button id="skipUse" ${blocked?'disabled':''}>${t.pendingEvent?'翻开事件牌':t.cardUsesThisRound?'不再使用':'不使用卡牌'}</button></div>`;
+    const prompt=t.pendingEvent?`还可以使用${remaining===1?'一':remaining}张适用卡牌`:`第 ${t.round} 回合 · 还可使用 ${remaining} 张适用手牌`;
+    const skipLabel=t.pendingEvent||!t.cardUsesThisRound?'不使用卡牌':'不再使用';
+    $('turnControls').innerHTML=`<div class="turnState">${prompt} <button id="skipUse" ${blocked?'disabled':''}>${skipLabel}</button></div>`;
     $('skipUse').onclick=()=>action('skip-use',{});return;
   }
   const blocked=!!animations[snapshot.teamId]||!!snapshot.pendingAuction||!!snapshot.pendingMisfortuneChoice;

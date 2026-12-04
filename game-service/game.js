@@ -330,7 +330,7 @@ function canUse(t,card){
   if(card.effect_type==='counter_other_card')return false;
   if(card.effect_type==='redirect_misfortune')return hasRedirectableMisfortune(t);
   if(t.pendingMisfortuneCard)return t.position==='B'&&card.effect_type==='clear_debuff_draw_buff';
-  if(card.effect_type==='event_cancel_random')return NODE_TYPES[t.position]==='事件格'&&t.pendingEvent;
+  if(card.effect_type==='event_cancel_random')return NODE_TYPES[t.position]==='事件格'&&t.pendingEvent&&!t.eventShield;
   if(card.effect_type==='money_extra_use')return NODE_TYPES[t.position]==='事件格';
   if(card.game_type==='all')return true;
   if(card.game_type==='event')return NODE_TYPES[t.position]==='事件格';
@@ -481,7 +481,7 @@ function resolvePlayedCard(room,t,card,record){
     t.pendingChallenge={id:randomId(),card,round:t.round,debuffs:consumeDebuffs(t)};
     note(room,`${t.id} 队使用「${card.name}」，等待裁判判定挑战：${card.condition}`);
   }
-  if(t.pendingEvent&&t.cardActionDone){t.pendingEvent=false;if(record)record.pendingEvent=false;resolveEvent(room,t,record);}
+  settlePendingEvent(room,t);
   if(card.effect_type==='clear_debuff_draw_buff'&&t.pendingMisfortuneCard){const pending=t.pendingMisfortuneCard;t.pendingMisfortuneCard=null;resolveMisfortuneVisits(room,t,room.records.find(r=>r.id===pending.recordId),pending.visits);}
 }
 function useCard(room,who,cardId){
@@ -534,7 +534,7 @@ function skipUse(room,who){
   if(!t.awaitingEnd||t.cardActionDone||t.pendingChallenge||t.pendingTeleport||t.pendingExtraMove||t.pendingTarget||t.pendingDiscard||t.pendingRedraw||t.pendingCopy||t.pendingReroll||t.pendingTreasureDig||t.pendingTreasureReroll||room.pendingAuction||room.pendingMisfortuneChoice)throw Error('当前不能跳过手牌');
   t.cardActionDone=true;note(room,`${t.id} 队本回合不使用手牌`);
   const record=room.records.findLast(r=>r.team===t.id&&r.round===t.round);if(record)record.cardSkipped=true;
-  if(t.pendingEvent){t.pendingEvent=false;record.pendingEvent=false;resolveEvent(room,t,record);evaluateEnd(room);}
+  if(settlePendingEvent(room,t))evaluateEnd(room);
 }
 function resolveChallenge(room,who,teamId,success){
   if(who.role!=='host'||typeof success!=='boolean')throw Error('只有裁判可以判定挑战');
@@ -545,7 +545,7 @@ function resolveChallenge(room,who,teamId,success){
     const source=room.teams[pending.sourceTeam],sourceRecord=room.records.find(r=>r.id===pending.recordId);
     room.pendingCardReaction=null;
     if(success){changeScore(room,t,card.effectValue,card.name);if(sourceRecord?.usedCard)sourceRecord.usedCard.result='已抵消';finishCardUse(source);
-      if(source.pendingEvent&&source.cardActionDone){source.pendingEvent=false;if(sourceRecord)sourceRecord.pendingEvent=false;resolveEvent(room,source,sourceRecord);}
+      settlePendingEvent(room,source);
     }else resolvePlayedCard(room,source,pending.card,sourceRecord);
     note(room,`${teamId} 队「${card.name}」挑战${success?'成功，抵消了':'失败，未抵消'} ${pending.sourceTeam} 队的「${pending.card.name}」`);
     evaluateEnd(room);return;
@@ -553,11 +553,11 @@ function resolveChallenge(room,who,teamId,success){
   const record=room.records.findLast(r=>r.team===teamId&&r.round===t.round);
   if(record?.usedCard)record.usedCard.result=success?'成功':'失败';
   if(!success){finishCardUse(t);note(room,`${teamId} 队「${card.name}」挑战失败`);
-    if(t.pendingEvent&&t.cardActionDone){t.pendingEvent=false;record.pendingEvent=false;resolveEvent(room,t,record);}
+    settlePendingEvent(room,t);
     evaluateEnd(room);return;}
   applyCardEffect(room,t,card,record);
   note(room,`${teamId} 队「${card.name}」挑战成功：${card.effect}`);
-  if(t.pendingEvent&&t.cardActionDone){t.pendingEvent=false;record.pendingEvent=false;resolveEvent(room,t,record);}
+  settlePendingEvent(room,t);
   evaluateEnd(room);
 }
 function chooseCardTarget(room,who,targetId){
@@ -603,10 +603,7 @@ function chooseCardTarget(room,who,targetId){
     }
   }else throw Error(`尚不支持目标效果 ${card.effect_type}`);
   t.pendingTarget=null;finishCardUse(t);
-  if(t.pendingEvent&&t.cardActionDone){
-    const record=room.records.findLast(r=>r.team===t.id&&r.round===t.round);
-    t.pendingEvent=false;record.pendingEvent=false;resolveEvent(room,t,record);
-  }
+  settlePendingEvent(room,t);
   evaluateEnd(room);
 }
 function discardTargetCard(room,who,cardId){
@@ -625,6 +622,7 @@ function redrawCard(room,who,cardId){
   if(!t.pendingRedraw||index<0||room.pendingAuction||room.pendingMisfortuneChoice)throw Error('当前不能换牌');
   const {card}=consumeCard(room,t,index);t.pendingRedraw=false;finishCardUse(t);
   note(room,`${t.id} 队使用「six seven」弃掉「${card.name}」并重新抽牌`);
+  if(settlePendingEvent(room,t))evaluateEnd(room);
 }
 function copyHandCard(room,who,cardId){
   if(who.role!=='team')throw Error('只有队伍可以复制手牌');
@@ -862,6 +860,14 @@ function resolveEvent(room,t,record){
   record.event=record.events[0];effectNotice(room,'event',t.id,events);
   for(const event of events)applyEvent(room,t,event,record);
 }
+function settlePendingEvent(room,t){
+  if(!t.pendingEvent||t.pendingChallenge||t.pendingTarget||t.pendingRedraw||t.pendingTeleport||t.pendingExtraMove||t.pendingCopy||t.pendingReroll||t.pendingDiscard)return false;
+  if(!t.cardActionDone&&t.hand.some(card=>canUse(t,card)))return false;
+  const record=room.records.findLast(r=>r.team===t.id&&r.round===t.round&&r.pendingEvent);
+  t.cardActionDone=true;t.pendingEvent=false;record.pendingEvent=false;
+  resolveEvent(room,t,record);
+  return true;
+}
 function eligibleMembers(room,t,round=t.round){
   const group=Math.floor((round-1)/3);
   const used=new Set(room.records.filter(r=>r.team===t.id&&r.round!==round&&Math.floor((r.round-1)/3)===group&&r.defender).map(r=>String(r.defender.id)));
@@ -1094,10 +1100,10 @@ function move(room,who,cardId,route) {
     }
   }
   if(NODE_TYPES[node]==='事件格'){
-    if(!t.eventShield&&t.hand.some(c=>(c.effect_type==='event_cancel_random'||c.game_type==='event')&&t.money>=c.cost)){
-      t.pendingEvent=true;t.cardActionDone=false;record.pendingEvent=true;record.cardSkipped=false;
-      note(room,`${t.id} 队到达事件格，可使用「装腔作势」抵消本次事件`);
-    }else resolveEvent(room,t,record);
+    t.pendingEvent=true;record.pendingEvent=true;
+    t.cardActionDone=!t.hand.some(c=>canUse(t,c));
+    record.cardSkipped=t.cardActionDone;
+    if(!settlePendingEvent(room,t))note(room,`${t.id} 队到达事件格，可使用适用手牌`);
   }
   note(room,`${t.id} 队第 ${round} 轮：${steps} 步，${route.join(' → ')}；格子金钱 ${record.moneyDelta>=0?'+':''}${record.moneyDelta}${shuffled?'；弃牌洗回牌库':''}`);
   evaluateEnd(room);
