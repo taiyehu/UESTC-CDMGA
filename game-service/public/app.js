@@ -21,7 +21,8 @@ const diceFaceUrls=Array.from({length:6},(_,i)=>`/game-client/dice/${i+1}.svg`);
 for(const src of diceFaceUrls){const preload=new Image();preload.src=src;}
 const cardUsable=(t,c)=>{
   if(t.money<c.cost)return false;
-  if(t.pendingMisfortuneCard)return c.effect_type==='redirect_misfortune'||c.effect_type==='clear_debuff_draw_buff';
+  if(c.effect_type==='redirect_misfortune')return t.canRedirectMisfortune;
+  if(t.pendingMisfortuneCard)return t.position==='B'&&c.effect_type==='clear_debuff_draw_buff';
   if(c.effect_type==='event_cancel_random')return t.pendingEvent;
   if(c.effect_type==='counter_other_card')return false;
   if(c.effect_type==='money_extra_use')return snapshot.nodeTypes[t.position]==='事件格';
@@ -385,7 +386,7 @@ function renderTurnControls(){
   if(!t.awaitingEnd){$('turnControls').innerHTML=`<div class="turnState">第 ${t.round} 回合 · 请选择手牌移动</div>`;return;}
   const record=snapshot.records.findLast(r=>r.team===snapshot.teamId&&r.round===t.round);
   if(t.pendingMisfortuneCard&&!t.pendingTarget){
-    $('turnControls').innerHTML='<div class="turnState">经过厄运 B：可使用适用手牌，或正常结算厄运。<button id="skipUse">正常结算厄运</button></div>';
+    $('turnControls').innerHTML=`<div class="turnState">${t.position==='B'?'停在厄运 B：可使用适用手牌，或正常结算厄运。':'请结算经过厄运 B 时触发的厄运。'}<button id="skipUse">正常结算厄运</button></div>`;
     $('skipUse').onclick=()=>action('skip-use',{});return;
   }
   if(record&&!snapshot.house.includes(record.node)&&!record.defender&&t.eligibleMembers?.length){
@@ -398,7 +399,7 @@ function renderTurnControls(){
     $('teleportNow').onclick=()=>action('teleport',{node:$('teleportNode').value});return;
   }
   if(t.pendingExtraMove){$('turnControls').innerHTML='<div class="turnState">言而无信：选择一张手牌额外移动（不触发格子与战斗）</div>';return;}
-  if(t.pendingTarget){$('turnControls').innerHTML=`<div class="turnState">${esc(t.pendingTarget.name)}：选择另一支队伍<div class="testActions">${'ABC'.split('').filter(id=>id!==snapshot.teamId&&(!t.pendingTarget.effect_type.startsWith('challenge_battle_')||!snapshot.teams[id].exTime)).map(id=>`<button data-card-target="${id}">${id} 队</button>`).join('')}</div></div>`;document.querySelectorAll('[data-card-target]').forEach(el=>el.onclick=()=>action('card-target',{target:el.dataset.cardTarget}));return;}
+  if(t.pendingTarget){const prompt=t.pendingTarget.effect_type==='redirect_misfortune'?'选择承受厄运的队伍':'选择另一支队伍';$('turnControls').innerHTML=`<div class="turnState">${esc(t.pendingTarget.name)}：${prompt}<div class="testActions">${'ABC'.split('').filter(id=>id!==snapshot.teamId&&(!t.pendingTarget.effect_type.startsWith('challenge_battle_')||!snapshot.teams[id].exTime)).map(id=>`<button data-card-target="${id}">${id} 队</button>`).join('')}</div></div>`;document.querySelectorAll('[data-card-target]').forEach(el=>el.onclick=()=>action('card-target',{target:el.dataset.cardTarget}));return;}
   if(t.pendingReroll){const prizes=[10,25,50,100,150,200];$('turnControls').innerHTML=`<div class="turnState">魔幻饰品：首次掷出 ${t.pendingReroll.firstRoll}，可获得 ${prizes[t.pendingReroll.firstRoll-1]} 金钱<div class="testActions"><button id="keepRoll">保留</button><button id="rerollCard">重掷一次</button></div></div>`;$('keepRoll').onclick=()=>action('card-reroll',{again:false});$('rerollCard').onclick=()=>action('card-reroll',{again:true});return;}
   if(!t.cardActionDone){
     const blocked=!!animations[snapshot.teamId]||!!snapshot.pendingAuction||!!snapshot.pendingMisfortuneChoice;

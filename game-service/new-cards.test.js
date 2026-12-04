@@ -592,24 +592,92 @@ test('大炮发射随机移动到普通格后可以跳过使用手牌',()=>{
   game.endTurn(room,who);
 });
 
-test('厄运火杆可将一次厄运转给另一队，也可放弃使用',()=>{
+function moveWithMisfortuneRod(route,setup=()=>{}){
+  const room=game.createRoom({seed:'misfortune-rod',initialMoney:1000}),a=room.teams.A,who=teamWho('A');
+  const card=putCard(a,'card22');
+  const clear=putCard(a,'card28',a.hand[0]===card?1:0);
+  const mover=a.hand.find(held=>held!==card&&held!==clear&&
+    !['score_move_fee','teleport_move_fee_tax','score_skip_if_moved'].includes(held.effect_type));
+  a.position='R2';mover.move=route.length;
+  room.misfortuneDeck=['mis2','mis6','mis3'].map(id=>MISFORTUNES.find(item=>item.id===id));
+  setup(a);
+  const record=game.move(room,who,mover.id,route);
+  return {room,a,who,card,clear,record};
+}
+
+test('停在厄运格可将厄运转给另一队，也可放弃使用并指定选牌队伍',()=>{
   for(const redirect of [true,false]){
-    const room=game.createRoom({seed:`mis-${redirect}`,initialMoney:1000}),a=room.teams.A,who=teamWho('A');
-    const card=putCard(a,'card22');a.position='R2';
-    const mover=a.hand.find(held=>held.id!==card.id);mover.move=2;
-    room.misfortuneDeck=[MISFORTUNES.find(item=>item.id==='mis2')];
-    game.move(room,who,mover.id,['B','R8']);
+    const {room,a,who,card,record}=moveWithMisfortuneRod(['B']);
     assert.ok(a.pendingMisfortuneCard);
+    assert.equal(game.state(room,who).teams.A.canRedirectMisfortune,true);
+    assert.equal(record.misfortune,undefined);
     if(redirect){
       game.useCard(room,who,card.id);
       game.chooseCardTarget(room,who,'B');
       assert.equal(a.debuffs.length,0);
       assert.equal(room.teams.B.debuffs[0].id,'mis2');
-      assert.equal(room.records[0].misfortune[0].redirectedTo,'B');
+      assert.equal(record.misfortune[0].redirectedTo,'B');
+      assert.equal(room.pendingMisfortuneChoice,null);
+      assert.equal(a.money,950);
     }else{
       game.skipUse(room,who);
+      assert.equal(room.pendingMisfortuneChoice.cards.length,2);
+      game.misfortuneTarget(room,who,'B');
+      game.misfortunePick(room,teamWho('B'),0);
       assert.equal(a.debuffs[0].id,'mis2');
+      assert.equal(a.money,1000);
     }
     assert.equal(a.pendingMisfortuneCard,null);
+    assert.equal(a.pendingTarget,null);
   }
+});
+
+test('路过厄运格立即结算，停下时才允许使用厄运格手牌',()=>{
+  const {room,a,who,card,clear,record}=moveWithMisfortuneRod(['B','R8']);
+  assert.equal(a.pendingMisfortuneCard,null);
+  assert.equal(a.debuffs[0].id,'mis2');
+  assert.equal(record.misfortune.length,1);
+  assert.equal(game.state(room,who).teams.A.canRedirectMisfortune,false);
+  for(const held of [card,clear]){
+    assert.equal(game.canUse(a,held),false);
+    assert.throws(()=>game.useCard(room,who,held.id),/当前不在使用手牌阶段|使用地点不匹配/);
+  }
+});
+
+test('护盾或停止! 免掉落点厄运后不能使用厄运火杆',()=>{
+  for(const setup of [a=>{a.misfortuneShield=1;},a=>{a.treasure='slow_misfortune';a.treasureCharges=1;}]){
+    const {room,a,who,card,record}=moveWithMisfortuneRod(['B'],setup);
+    assert.equal(a.pendingMisfortuneCard,null);
+    assert.equal(game.state(room,who).teams.A.canRedirectMisfortune,false);
+    assert.throws(()=>game.useCard(room,who,card.id),/使用地点不匹配/);
+    assert.ok(a.hand.includes(card));
+    assert.equal(a.money,1000);
+    assert.equal(a.pendingTarget,null);
+    assert.equal(record.misfortune,undefined);
+  }
+});
+
+test('先结算路过的厄运，只转移落点的厄运',()=>{
+  for(const shield of [0,1]){
+    const {room,a,who,card,record}=moveWithMisfortuneRod(['B','R2','B'],team=>{team.misfortuneShield=shield;});
+    assert.equal(a.misfortuneShield,0);
+    assert.deepEqual(a.debuffs.map(c=>c.id),shield?[]:['mis2']);
+    assert.deepEqual(a.pendingMisfortuneCard.visits,[{atEnd:true}]);
+    game.useCard(room,who,card.id);
+    game.chooseCardTarget(room,who,'B');
+    const expected=shield?[['mis2','B']]:[['mis2',undefined],['mis6','B']];
+    assert.deepEqual(record.misfortune.map(c=>[c.id,c.redirectedTo]),expected);
+  }
+});
+
+test('旧房间缺少待转移厄运时清除遗留的火杆选队状态',()=>{
+  const {room,who,card}=moveWithMisfortuneRod(['B']);
+  game.useCard(room,who,card.id);
+  room.teams.A.pendingMisfortuneCard=null;
+  const restored=game.hydrate(JSON.parse(JSON.stringify(room)));
+  assert.equal(restored.teams.A.pendingTarget,null);
+  assert.equal(restored.teams.A.cardActionDone,true);
+  assert.equal(restored.records[0].usedCard.result,'未转移');
+  assert.equal(restored.records[0].usedCards[0].result,'未转移');
+  game.endTurn(restored,who);
 });
