@@ -549,15 +549,70 @@ test('二手货只在事件格出牌，成功后可再用一张卡',()=>{
 
   const solo=game.createRoom({seed:'secondhand-solo'}),soloTeam=solo.teams.A,soloWho=teamWho('A');
   const soloCard=putCard(soloTeam,'card25');soloTeam.eventShield=1;soloTeam.position='R4';
+  const shieldedBluff=putCard(soloTeam,'card7',soloTeam.hand.indexOf(soloCard)===0?1:0);
   const soloMover=soloTeam.hand.find(held=>held.id!==soloCard.id&&held.move!==7);soloMover.move=1;
+  for(const held of [...soloTeam.hand,...soloTeam.deck])if(held!==soloCard&&held!==shieldedBluff)held.cost=10000;
   game.move(solo,soloWho,soloMover.id,['P2']);
-  assert.equal(soloTeam.pendingEvent,false);
+  assert.equal(soloTeam.pendingEvent,true);
   assert.equal(soloTeam.cardActionDone,false);
+  assert.equal(game.canUse(soloTeam,shieldedBluff),false);
+  assert.equal(soloTeam.eventShield,1);
+  assert.equal(solo.records[0].event,undefined);
   game.useCard(solo,soloWho,soloCard.id);
   game.resolveChallenge(solo,{role:'host'},'A',true);
-  assert.equal(soloTeam.cardActionDone,false);
-  game.skipUse(solo,soloWho);
+  assert.equal(soloTeam.cardActionDone,true);
+  assert.equal(soloTeam.pendingEvent,false);
+  assert.equal(soloTeam.eventShield,0);
+  assert.equal(solo.records[0].event.id,'cancelled');
   game.endTurn(solo,soloWho);
+});
+
+test('事件格根据可用手牌直接结算或等待，跳过时沿用事件抵消',()=>{
+  for(const shield of [false,true]){
+    for(const affordable of [false,true]){
+      const room=game.createRoom({seed:'event-card-choice',initialMoney:100}),team=room.teams.A,who=teamWho('A');
+      const card=putCard(team,'card38');
+      const mover=team.hand.find(held=>held.id!==card.id&&held.move!==7);
+      mover.move=1;
+      for(const held of [...team.hand,...team.deck])held.cost=10000;
+      if(affordable)card.cost=0;
+      team.eventShield=Number(shield);
+      team.position='R4';
+      room.eventDeck=[EVENTS.find(event=>event.id==='event1')];
+
+      const record=game.move(room,who,mover.id,['P2']);
+      assert.equal(team.pendingEvent,affordable);
+      assert.equal(team.cardActionDone,!affordable);
+      if(affordable){
+        assert.equal(record.event,undefined);
+        assert.equal(team.eventShield,Number(shield));
+        game.skipUse(room,who);
+      }
+      assert.equal(record.event.id,shield?'cancelled':'event1');
+      assert.equal(room.eventDeck.length,shield?1:0);
+      assert.equal(team.eventShield,0);
+      assert.equal(team.pendingEvent,false);
+      assert.equal(team.cardActionDone,true);
+    }
+  }
+});
+
+test('事件格使用通用牌后，选完目标才翻事件牌',()=>{
+  const room=game.createRoom({seed:'event-card-target',initialMoney:1000}),team=room.teams.A,who=teamWho('A');
+  const card=putCard(team,'card38');
+  const mover=team.hand.find(held=>held.id!==card.id&&held.move!==7);
+  mover.move=1;
+  team.position='R4';
+  room.eventDeck=[EVENTS.find(event=>event.id==='event1')];
+
+  const record=game.move(room,who,mover.id,['P2']);
+  game.useCard(room,who,card.id);
+  assert.equal(record.event,undefined);
+  game.chooseCardTarget(room,who,'B');
+  assert.equal(record.finalPosition,room.teams.B.position);
+  assert.equal(record.event.id,'event1');
+  assert.equal(team.pendingEvent,false);
+  assert.equal(team.cardActionDone,true);
 });
 
 test('二手货挑战失败后仍会翻开待结算的事件牌',()=>{
