@@ -35,6 +35,14 @@ function hydrate(room) {
     t.treasureChoices??=[];if(!t.treasure&&!t.treasureChoices.length)t.treasure='none';t.treasureCharges??=0;t.pendingTreasureDig??=false;t.pendingTreasureReroll??=null;t.firstMisfortuneProtected??=false;
     t.members??=[];t.pendingEvent??=false;
     t.pendingMisfortuneCard??=null;t.skipNextTurn??=false;t.extraCardUsesThisRound??=0;
+    if(t.pendingTarget?.effect_type==='redirect_misfortune'&&!hasRedirectableMisfortune(t)){
+      t.pendingTarget=null;
+      finishCardUse(t);
+      const record=room.records?.findLast(r=>r.team===t.id&&r.round===t.round);
+      if(record?.usedCard?.id==='card22')record.usedCard.result='未转移';
+      const lastPlayed=record?.usedCards?.at(-1);
+      if(lastPlayed?.id==='card22')lastPlayed.result='未转移';
+    }
     t.nextBattleWinBonus??=0;t.chooseNextSteps??=false;t.doubleEvent??=false;t.nextIncomingBattleShield??=0;t.ambushPermanent??=false;t.ambushCurrentCharges??=0;
     t.lastResolvedCard??=null;t.lastHouse??=null;t.debuffOrder??=0;
     t.battleRescue??=0;t.freeSongBattle??=t.freeSongChallenge||0;t.linkedTeamId??=null;t.nextBattleDebuff??=0;t.nextTriggeredBattlePenalty??=0;t.pendingDiscard??=null;t.pendingRedraw??=false;t.pendingCopy??=false;
@@ -278,6 +286,7 @@ function state(room,who) {
       pendingDiscardCards:id===who.id&&t.pendingDiscard?unlockedHand(room.teams[t.pendingDiscard]).map(c=>({id:c.id,name:c.name,image:c.image})):undefined,
       pendingReroll:id===who.id||who.role==='host'?t.pendingReroll:undefined,
       pendingMisfortuneCard:id===who.id||who.role==='host'?t.pendingMisfortuneCard:undefined,
+      canRedirectMisfortune:id===who.id||who.role==='host'?hasRedirectableMisfortune(t):undefined,
       ...(who.role==='host'||id===who.id?{pendingRoll:t.pendingRoll,lockedMoveCardId:lockedMoveCardId(t)}:{}),
       ...(who.role==='host'||id===who.id?{hand:t.hand}: {})}])),
     records:visible,battles:room.battles.filter(b=>who.role==='host'||visible.some(r=>r.id===b.first||r.id===b.second)),
@@ -312,10 +321,15 @@ function consumeCard(room,t,index){
   return {card,shuffled};
 }
 const cardHouse=card=>card.game_type==='fanshi'?'范式起源':card.game_type;
+function hasRedirectableMisfortune(t){
+  const visits=t.pendingMisfortuneCard?.visits;
+  return t.position==='B'&&visits?.at(-1)?.atEnd===true&&visits.length>t.misfortuneShield;
+}
 function canUse(t,card){
   if(t.money<card.cost)return false;
   if(card.effect_type==='counter_other_card')return false;
-  if(t.pendingMisfortuneCard)return card.effect_type==='redirect_misfortune'||card.effect_type==='clear_debuff_draw_buff';
+  if(card.effect_type==='redirect_misfortune')return hasRedirectableMisfortune(t);
+  if(t.pendingMisfortuneCard)return t.position==='B'&&card.effect_type==='clear_debuff_draw_buff';
   if(card.effect_type==='event_cancel_random')return NODE_TYPES[t.position]==='事件格'&&t.pendingEvent;
   if(card.effect_type==='money_extra_use')return NODE_TYPES[t.position]==='事件格';
   if(card.game_type==='all')return true;
@@ -386,7 +400,8 @@ function applyCardEffect(room,t,card,record){
     case 'teleport':case 'teleport_move_fee_tax':t.pendingTeleport=true;break;
     case 'score_extra_move':changeScore(room,t,card.effectValue,card.name);t.pendingExtraMove=true;break;
     case 'score_optional_discard':changeScore(room,t,card.effectValue,card.name);t.discardAbility=true;break;
-    case 'transfer_income':case 'redirect_misfortune':case 'teleport_other_team':t.pendingTarget=card;break;
+    case 'redirect_misfortune':if(hasRedirectableMisfortune(t))t.pendingTarget=card;break;
+    case 'transfer_income':case 'teleport_other_team':t.pendingTarget=card;break;
     case 'extra_use_redraw_one':t.extraCardUsesThisRound++;t.pendingRedraw=true;break;
     case 'copy_hand_to_deck_top':t.pendingCopy=true;break;
     case 'extra_use_redraw_all':{
@@ -511,9 +526,10 @@ function skipUse(room,who){
   if(t.pendingMisfortuneCard&&!t.pendingTarget){
     const pending=t.pendingMisfortuneCard,record=room.records.find(r=>r.id===pending.recordId);
     t.pendingMisfortuneCard=null;resolveMisfortuneVisits(room,t,record,pending.visits);
-    t.cardActionDone=!(HOUSE.has(t.position)||t.hand.some(c=>canUse(t,c))||t.pendingEvent);
+    finishCardUse(t);
+    t.cardActionDone||=!(HOUSE.has(t.position)||t.hand.some(c=>canUse(t,c))||t.pendingEvent);
     if(t.cardActionDone)record.cardSkipped=true;
-    note(room,`${t.id} 队不使用「厄运火杆」，正常结算厄运`);evaluateEnd(room);return;
+    note(room,`${t.id} 队正常结算待处理厄运`);evaluateEnd(room);return;
   }
   if(!t.awaitingEnd||t.cardActionDone||t.pendingChallenge||t.pendingTeleport||t.pendingExtraMove||t.pendingTarget||t.pendingDiscard||t.pendingRedraw||t.pendingCopy||t.pendingReroll||t.pendingTreasureDig||t.pendingTreasureReroll||room.pendingAuction||room.pendingMisfortuneChoice)throw Error('当前不能跳过手牌');
   t.cardActionDone=true;note(room,`${t.id} 队本回合不使用手牌`);
@@ -554,7 +570,7 @@ function chooseCardTarget(room,who,targetId){
     note(room,`${t.id} 队对 ${targetId} 队使用「${card.name}」：转移 ${paid} 金钱，收入各变化 ${card.effectAux}`);
   }else if(card.effect_type==='redirect_misfortune'){
     const pending=t.pendingMisfortuneCard,record=room.records.find(r=>r.id===pending?.recordId);
-    if(!pending||!record)throw Error('没有待转移的厄运');
+    if(!hasRedirectableMisfortune(t)||!record)throw Error('没有待转移的厄运');
     resolveMisfortuneVisits(room,t,record,pending.visits,target);
     t.pendingMisfortuneCard=null;
     note(room,`${t.id} 队使用「${card.name}」，将一次厄运转给 ${targetId} 队`);
@@ -773,11 +789,10 @@ function applyMisfortune(room,t,card,sourceRound=t.round){
   note(room,`${t.id} 队承受厄运「${card.name}」：${card.effect}`);
 }
 function resolveMisfortuneVisits(room,t,record,visits,redirectTarget=null){
-  let redirected=false;
   for(const visit of visits){
     if(t.misfortuneShield>0){t.misfortuneShield--;effectNotice(room,'misfortune',t.id,[]);note(room,`${t.id} 队抵消一次厄运`);continue;}
-    if(redirectTarget&&!redirected){
-      const card=drawPile(room,'misfortune');redirected=true;
+    if(redirectTarget&&visit.atEnd){
+      const card=drawPile(room,'misfortune');
       (record.misfortune??=[]).push({id:card.id,name:card.name,image:card.image,effect:card.effect,redirectedTo:redirectTarget.id});
       if(redirectTarget.misfortuneShield>0){redirectTarget.misfortuneShield--;effectNotice(room,'misfortune',redirectTarget.id,[]);note(room,`${redirectTarget.id} 队抵消了转移来的厄运`);}
       else{effectNotice(room,'misfortune',redirectTarget.id,[card]);applyMisfortune(room,redirectTarget,card,t.round);}
@@ -1040,16 +1055,21 @@ function move(room,who,cardId,route) {
   if(ambush?.kind==='current')t.ambushCurrentCharges--;
   t.position=node;t.lastArrival=Date.now();t.awaitingEnd=true;t.cardUsesThisRound=0;t.extraCardUsesThisRound=0;t.pendingEvent=false;
   t.pendingTreasureDig=NODE_TYPES[node]==='收入格'&&t.treasure==='dig';
-  t.cardActionDone=!(HOUSE.has(node)||t.hand.some(c=>canUse(t,c)));
   const record={id:randomId(),round,team:t.id,from,route:[...route],node,time:t.lastArrival,
     order:room.records.length+1,moneyDelta:t.money-moneyBefore,moneyEffects,
-    card:{id:card.sourceId,name:card.name,image:card.image,steps},usedCard:null,cardSkipped:t.cardActionDone};
+    card:{id:card.sourceId,name:card.name,image:card.image,steps},usedCard:null,cardSkipped:false};
   room.records.push(record);
   const misfortuneVisits=route.flatMap((step,i)=>step==='B'&&!(slow&&i===route.length-1)?[{atEnd:i===route.length-1}]:[]);
-  if(misfortuneVisits.length>t.misfortuneShield&&t.hand.some(c=>['redirect_misfortune','clear_debuff_draw_buff'].includes(c.effect_type)&&t.money>=c.cost)){
-    t.pendingMisfortuneCard={recordId:record.id,visits:misfortuneVisits};t.cardActionDone=false;record.cardSkipped=false;
-    note(room,`${t.id} 队经过厄运 B，可使用「厄运火杆」转移一次厄运`);
-  }else resolveMisfortuneVisits(room,t,record,misfortuneVisits);
+  const landing=misfortuneVisits.at(-1)?.atEnd?misfortuneVisits.pop():null;
+  resolveMisfortuneVisits(room,t,record,misfortuneVisits);
+  if(landing){
+    if(!t.misfortuneShield&&t.hand.some(c=>['redirect_misfortune','clear_debuff_draw_buff'].includes(c.effect_type)&&t.money>=c.cost)){
+      t.pendingMisfortuneCard={recordId:record.id,visits:[landing]};
+      note(room,`${t.id} 队停在厄运 B，可使用适用手牌`);
+    }else resolveMisfortuneVisits(room,t,record,[landing]);
+  }
+  t.cardActionDone=!(HOUSE.has(node)||t.hand.some(c=>canUse(t,c)));
+  record.cardSkipped=t.cardActionDone;
   activateBattles(room);
   if(ambush?.kind==='current'){
     const target=ambush.target,battleRound=Math.min(round,target.round);
